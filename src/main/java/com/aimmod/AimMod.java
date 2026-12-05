@@ -14,14 +14,15 @@ import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
 public class AimMod implements ClientModInitializer {
-    private static final double RANGE = 3.0;          // дальность удара, блоков
-    private static final double MISS_CHANCE = 0.25;   // шанс промаха 25%
-    private static final float MAX_TURN = 35.0f;      // макс. поворот за тик, градусов
-    private static final float AIM_TOLERANCE = 12.0f; // насколько точно надо навестись перед ударом
+    private static final double RANGE = 3.0;
+    private static final double MISS_CHANCE = 0.25;
+    private static final float MAX_TURN = 35.0f;
+    private static final float AIM_TOLERANCE = 12.0f;
 
     private static final Random RANDOM = new Random();
     private static boolean enabled = false;
     private static boolean wasDown = false;
+    private static int missDelay = 0;
 
     @Override
     public void onInitializeClient() {
@@ -34,7 +35,6 @@ public class AimMod implements ClientModInitializer {
             return;
         }
 
-        // Правый Shift: переключатель (не работает, пока открыт чат или меню)
         boolean down = client.currentScreen == null
                 && GLFW.glfwGetKey(client.getWindow().getHandle(), GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
         if (down && !wasDown) {
@@ -47,7 +47,6 @@ public class AimMod implements ClientModInitializer {
             return;
         }
 
-        // Ищем ближайшего игрока, у которого мы не за спиной
         PlayerEntity target = null;
         double best = RANGE * RANGE;
         for (PlayerEntity other : client.world.getPlayers()) {
@@ -68,7 +67,6 @@ public class AimMod implements ClientModInitializer {
             return;
         }
 
-        // Плавно наводимся на центр тела цели
         Vec3d eyes = player.getEyePos();
         Vec3d aim = new Vec3d(target.getX(), target.getY() + target.getHeight() / 2.0, target.getZ());
         double dx = aim.x - eyes.x;
@@ -82,10 +80,14 @@ public class AimMod implements ClientModInitializer {
         player.setYaw(player.getYaw() + MathHelper.clamp(yawDiff, -MAX_TURN, MAX_TURN));
         player.setPitch(MathHelper.clamp(player.getPitch() + MathHelper.clamp(pitchDiff, -MAX_TURN, MAX_TURN), -90.0f, 90.0f));
 
-        // Бьём только когда кулдаун восстановился и мы почти навелись
         float yawLeft = Math.abs(MathHelper.wrapDegrees(wantYaw - player.getYaw()));
         float pitchLeft = Math.abs(wantPitch - player.getPitch());
         if (yawLeft > AIM_TOLERANCE || pitchLeft > AIM_TOLERANCE) {
+            return;
+        }
+
+        if (missDelay > 0) {
+            missDelay--;
             return;
         }
         if (player.getAttackCooldownProgress(0.5f) < 1.0f) {
@@ -93,16 +95,14 @@ public class AimMod implements ClientModInitializer {
         }
 
         if (RANDOM.nextDouble() < MISS_CHANCE) {
-            // промах: просто машем рукой, урона нет
             player.swingHand(Hand.MAIN_HAND);
-            player.resetLastAttackedTicks();
+            missDelay = 12;
         } else {
             client.interactionManager.attackEntity(player, target);
             player.swingHand(Hand.MAIN_HAND);
         }
     }
 
-    /** true, если мы стоим у цели за спиной (цель смотрит в сторону от нас) */
     private static boolean isBehind(PlayerEntity me, PlayerEntity other) {
         double yaw = Math.toRadians(other.getYaw());
         double lookX = -Math.sin(yaw);
