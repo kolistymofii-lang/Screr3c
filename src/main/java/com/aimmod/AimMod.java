@@ -48,7 +48,6 @@ public class AimMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(AimMod::tick);
-        AutoTotem.init();
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(ClientCommandManager.literal("aim")
@@ -140,7 +139,7 @@ public class AimMod implements ClientModInitializer {
             return;
         }
 
-        // наводка
+        // наводка (работает всегда, в том числе со спины)
         Vec3d eyes = player.getEyePos();
         Vec3d aim = new Vec3d(target.getX(), target.getY() + target.getHeight() / 2.0, target.getZ());
         double dx = aim.x - eyes.x;
@@ -162,6 +161,9 @@ public class AimMod implements ClientModInitializer {
         boolean inReach = dist <= range;
         boolean cooldownReady = player.getAttackCooldownProgress(0.5f) >= 1.0f;
 
+        // мы у цели за спиной: наводимся и идём, но не бьём
+        boolean behind = noBackHits && isBehind(player, target);
+
         // движение: идём к цели, перепрыгиваем препятствия, прыгаем ради крита
         double stopDist = Math.min(1.8, range - 0.2);
         boolean walk = aimed && dist > stopDist;
@@ -170,7 +172,7 @@ public class AimMod implements ClientModInitializer {
             if (walk && player.horizontalCollision) {
                 jump = true;
             }
-            if (crits && inReach && cooldownReady && aimed) {
+            if (crits && inReach && cooldownReady && aimed && !behind) {
                 jump = true;
             }
         }
@@ -183,7 +185,7 @@ public class AimMod implements ClientModInitializer {
             missDelay--;
             return;
         }
-        if (!inReach || !aimed || !cooldownReady) {
+        if (!inReach || !aimed || !cooldownReady || behind) {
             groundWait = 0;
             return;
         }
@@ -230,9 +232,6 @@ public class AimMod implements ClientModInitializer {
             }
             double d = player.squaredDistanceTo(other);
             if (d > best) {
-                continue;
-            }
-            if (noBackHits && d <= (range + 1.0) * (range + 1.0) && isBehind(player, other)) {
                 continue;
             }
             best = d;
